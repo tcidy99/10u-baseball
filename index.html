@@ -868,7 +868,8 @@ function flyLead(rr,b){const bp=BASE[rr.base],d=Math.hypot(b.lx-bp[0],b.ly-bp[1]
   const tt=REL_T+(d>MAXTHR?thrT(MAXTHR*.6)+thrT(d-MAXTHR*.6)+.35:thrT(d));
   return Math.max(8,Math.min(55,rs(rr)*(tt-.4)*.85));}
 function hitBall(spec,quiet){
-  D.arr={};D.catchAt={};D.replayDone=false;D.replay=null; // 慢动作回放：每一球重新记
+  D.arr={};D.catchAt={};D.replayDone=false;D.replay=null;D.rpPend=null; // 慢动作回放：每一球重新记
+  D.hrLine=null;D.hrJoin=0; // 上一支全垒打来击掌的队友回休息区
   const inn=D.inning,r=Math.random();
   const type=spec?spec.type:r<.44?'ground':r<.77?'fly':r<.92?'line':'pop';
   let a=spec?spec.a:type==='ground'?rnd(-.74,.74):rnd(-.9,.9);
@@ -984,6 +985,7 @@ function runMsg(r,t,c){const p=runnerXY(r),s=fs(p[0],p[1]);say(s.X,s.Y-30,t,c||'
 
 /* ---- 出局 / 得分 ---- */
 function outRunner(r,how){
+  if(D.rpPend&&D.rpPend.r!==r)D.rpPend=null; // 后面又有出局：前面那一杀不回放
   if(D.outs===2&&(r.batter||(r.forced&&!r.mustTouch)))D.nullRuns=D.nullRuns||true; // 第三个出局是封杀/打者没上一垒：这一球的得分作废
   setTimeout(()=>{if(D&&D.phase==='live')refreshForce();},0);
   if(mode==='bat'){D.runners=D.runners.filter(x=>x!==r);D.outs++;D.playOuts++;if(r.me)B.res=B.res||'out';
@@ -1318,6 +1320,7 @@ function updateRunners(dt){
 function pushChain(nb,me){if(nb>3)return;const o=D.runners.find(x=>x!==me&&x.state!=='run'&&x.base===nb);if(o){o.forced=true;go(o);pushChain(nb+1,o);}}
 function endPlay(inningOver){
   if(D.phase!=='live')return;
+  if(D.rpPend){D.replay=D.rpPend;D.rpPend=null;sfx.slow&&sfx.slow();} // 这一球打完：放最后一个差一点的判定
   settleRuns();
   D.phase='end';D.timer=inningOver?2.2:1.5;D.dead=true;
   if(inningOver){banner('三出局，换局','#d2ff8f');}
@@ -1331,6 +1334,7 @@ function nextBatter(){
   if(D.outs>=3){D.inning++;level=D.inning;D.outs=0;D.runners=[];const lastI=mode==='bat'?INNINGS:mode==='pitch'?INN_P:99;if(D.inning<=lastI)banner('第 '+D.inning+' 局','#d2ff8f',mode==='bat'?'':'对手打者更强了');hud();}
   D.runners.forEach(r=>{r.state='hold';r.prog=0;r.target=r.base;r.batter=false;});
   D.arr={};D.catchAt={};D.replayDone=false;
+  D.hrLine=null;D.hrJoin=0;
   for(const k in D.fl){const f=D.fl[k];[f.x,f.y]=mode==='pitch'?alignPos(k):FPOS[k];f.vx=f.vy=0;f.tx=f.ty=null;f.dive=f.rec=0;}
   D.ball=null;D.ctrl=null;D.holder=null;D.cover={};D.bullet=false;D.phase='pre';D.timer=.9;D.batterNo++;
 }
@@ -1506,9 +1510,10 @@ const ONUM={P:'30',C:'12','1B':'25','2B':'6',SS:'3','3B':'10',LF:'22',CF:'1',RF:
 const TAG_T=.22; // 接到球后把手套放到跑者身上要的时间
 const isTag=(r,tg)=>!!r&&!(r.forced||r.batter||tg===1); // 不是封杀：要触杀
 function closePlay(base,out,tr,tc,r,fk,tag){
-  if(D.replay||D.replayDone)return;D.replayDone=true;D.rpRunner=r; // 一球只放一次
+  if(D.replay)return;D.rpRunner=r;
   const rUs=mode==='bat';
-  D.replay={t:0,dur:3.9,P:2.8,base,out,tr,tc,rUs,num:r&&r.pl?r.pl[2]:'',fk,popped:false,stepped:false,tag:!!tag,tt:tc+TAG_T,tagged:false};sfx.slow&&sfx.slow();}
+  // 先记下来，等这一球打完再放；双杀、三杀时后面的出局会把前面的换掉，只放最后一杀
+  D.rpPend={t:0,dur:3.9,P:2.8,base,out,tr,tc,rUs,num:r&&r.pl?r.pl[2]:'',fk,popped:false,stepped:false,tag:!!tag,tt:tc+TAG_T,tagged:false,r};}
 function rpRunner(c,hx,G,K,num,ph,planted){ // 侧面跑者（脸朝右），hx=腰的位置，G=地面
   const hy=G-64,a=planted?.75:.75*Math.sin(ph),leg=(an,front)=>{const fx=hx+62*Math.sin(an),fy=Math.min(G,hy+62*Math.cos(an)),kx=(hx+fx)/2+(front?10:6),ky=(hy+fy)/2-4;
       c.strokeStyle=K.pants;c.lineWidth=13;c.beginPath();c.moveTo(hx,hy);c.lineTo(kx,ky);c.lineTo((kx+fx)/2,(ky+fy)/2);c.stroke();
